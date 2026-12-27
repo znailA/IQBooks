@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
+    private static final String TAG = "IQBooks";
     private static final int TAB_FIFTH = 0;
     private static final int TAB_SIXTH = 1;
     private static final int TAB_FAV = 2;
@@ -201,10 +202,12 @@ public class MainActivity extends Activity {
         Catalog.fetch(this, force, new Catalog.Listener() {
             @Override public void onResult(List<Book> books) {
                 all = books;
+                android.util.Log.i(TAG, "catalog loaded: " + books.size() + " books");
                 refreshList();
                 updateFooter();
             }
             @Override public void onError(String message) {
+                android.util.Log.e(TAG, "catalog error: " + message);
                 if (all.isEmpty()) {
                     status.setText("تعذّر جلب الفهرس: " + message + "\nتحقق من الاتصال ثم اضغط ↻");
                 } else {
@@ -278,13 +281,22 @@ public class MainActivity extends Activity {
     }
 
     private void openBook(Book b) {
-        if (b == null) return;
+        if (b == null) {
+            android.util.Log.w(TAG, "openBook: book is NULL");
+            return;
+        }
+        android.util.Log.i(TAG, "openBook: " + b.key() + " | " + b.url);
         Intent i = new Intent(this, ReaderActivity.class);
         i.putExtra(ReaderActivity.EXTRA_KEY, b.key());
         i.putExtra(ReaderActivity.EXTRA_GRADE, b.grade);
         i.putExtra(ReaderActivity.EXTRA_TITLE, b.title());
         i.putExtra(ReaderActivity.EXTRA_URL, b.url);
-        startActivity(i);
+        try {
+            startActivity(i);
+            android.util.Log.i(TAG, "startActivity(ReaderActivity) OK");
+        } catch (Exception e) {
+            android.util.Log.e(TAG, "startActivity failed", e);
+        }
     }
 
     private void showActions(final Book b) {

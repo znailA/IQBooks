@@ -1,6 +1,7 @@
 package iq.books;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.app.ProgressDialog;
 import android.content.Context;
@@ -42,6 +43,8 @@ public class ReaderActivity extends Activity {
     public static final String EXTRA_GRADE = "grade";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_URL = "url";
+
+    private static final String TAG = "IQBooks";
 
     private Store store;
     private boolean dark;
@@ -92,9 +95,10 @@ public class ReaderActivity extends Activity {
 
         setContentView(buildUi());
 
+        android.util.Log.i(TAG, "Reader onCreate: title=" + title + " key=" + key + " url=" + url);
+
         if (url.length() == 0) {
-            toast("رابط الكتاب غير متوفر");
-            finish();
+            fatal("رابط الكتاب غير متوفر");
             return;
         }
 
@@ -103,9 +107,22 @@ public class ReaderActivity extends Activity {
         Book b = findBook(key);
         String fname = b != null ? b.cacheName() : key.replaceAll("[^\\p{L}\\p{N}._-]", "_");
         pdfFile = new File(dir, fname + ".pdf");
+        android.util.Log.i(TAG, "pdfFile=" + pdfFile.getAbsolutePath() + " exists=" + pdfFile.exists());
 
         if (pdfFile.exists()) openPdf();
         else downloadPdf();
+    }
+
+    private void fatal(String msg) {
+        android.util.Log.e(TAG, "FATAL: " + msg);
+        new AlertDialog.Builder(this)
+                .setTitle("تعذّر فتح الكتاب")
+                .setMessage(msg)
+                .setPositiveButton("حسناً", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { finish(); }
+                })
+                .setCancelable(false)
+                .show();
     }
 
     private static String nz(String s, String d) { return s == null ? d : s; }
@@ -316,6 +333,7 @@ public class ReaderActivity extends Activity {
             pageInfo.setText((current + 1) + " / " + pageCount);
             seek.setProgress(current);
         } catch (Exception e) {
+            android.util.Log.e(TAG, "renderPage failed", e);
             toast("تعذّر عرض الصفحة: " + e.getMessage());
         }
     }
@@ -330,9 +348,9 @@ public class ReaderActivity extends Activity {
             pfd = ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY);
             renderer = new PdfRenderer(pfd);
             pageCount = renderer.getPageCount();
+            android.util.Log.i(TAG, "PdfRenderer opened, pages=" + pageCount);
             if (pageCount <= 0) {
-                toast("الكتاب فارغ");
-                finish();
+                fatal("الكتاب فارغ (0 صفحة)");
                 return;
             }
             int saved = store.getPage(key);
@@ -343,8 +361,8 @@ public class ReaderActivity extends Activity {
             renderPage();
             store.pushRecent(key, current);
         } catch (Exception e) {
-            toast("تعذّر فتح الملف: " + e.getMessage());
-            finish();
+            android.util.Log.e(TAG, "openPdf failed", e);
+            fatal("تعذّر فتح الملف: " + e.getMessage());
         }
     }
 
@@ -379,9 +397,9 @@ public class ReaderActivity extends Activity {
                     H.post(new Runnable() {
                         @Override public void run() {
                             if (pd.isShowing()) pd.dismiss();
-                            toast("فشل التحميل: " + e.getMessage());
+                            android.util.Log.e(TAG, "download failed", e);
                             if (pdfFile.exists()) pdfFile.delete();
-                            finish();
+                            fatal("فشل التحميل: " + e.getMessage());
                         }
                     });
                 }
@@ -390,12 +408,14 @@ public class ReaderActivity extends Activity {
     }
 
     private void downloadTo(File dest, String urlStr, final ProgressDialog pd) throws IOException {
+        android.util.Log.i(TAG, "downloading: " + urlStr);
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
         c.setConnectTimeout(20000);
         c.setReadTimeout(30000);
         c.setInstanceFollowRedirects(true);
         c.setRequestProperty("User-Agent", "IQBooks/1.0");
         int code = c.getResponseCode();
+        android.util.Log.i(TAG, "download HTTP " + code + " len=" + c.getContentLengthLong());
         if (code != 200) {
             c.disconnect();
             throw new IOException("HTTP " + code);
@@ -451,6 +471,7 @@ public class ReaderActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        android.util.Log.i(TAG, "Reader onDestroy, renderer=" + (renderer != null));
         if (renderer != null) {
             try { renderer.close(); } catch (Exception ignored) {}
             renderer = null;
