@@ -24,21 +24,26 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Fetches the Iraqi school-books catalog from the MySchool GitHub library:
- * https://github.com/Digital-Link-IQ/SchoolBooks
+ * Catalog of Iraqi school books (5th & 6th scientific) from the MySchool
+ * library: https://github.com/Digital-Link-IQ/SchoolBooks
  *
- * Primary: GitHub contents API (exact names + download URLs).
- * Fallback 1: cached catalog on disk (from a previous successful fetch).
- * Fallback 2: catalog embedded in assets/catalog.json.
+ * Strategy (offline-first, fast UI):
+ *  1. Embedded catalog (assets/catalog.json) is shown INSTANTLY.
+ *  2. A saved catalog from a previous session replaces it if present (no network).
+ *  3. Network refresh (GitHub contents API) runs in background and updates when done.
+ * Downloads use 3 mirrors; see downloadUrls(Book).
  */
 public class Catalog {
     public interface Listener {
-        void onResult(List<Book> books);
+        void onResult(List<Book> books, boolean updated);
         void onError(String message);
     }
 
     private static final String API_BASE = "https://api.github.com/repos/Digital-Link-IQ/SchoolBooks/contents/";
-    private static final String RAW_BASE = "https://raw.githubusercontent.com/Digital-Link-IQ/SchoolBooks/main/";
+    private static final String RAW = "https://raw.githubusercontent.com/Digital-Link-IQ/SchoolBooks/main/";
+    private static final String JSDELIVR = "https://cdn.jsdelivr.net/gh/Digital-Link-IQ/SchoolBooks@main/";
+    private static final String GH_RAW = "https://github.com/Digital-Link-IQ/SchoolBooks/raw/main/";
+
     private static final String[][] GRADES = {
             {"الخامس العلمي", "الإعدادية/الخامس العلمي"},
             {"السادس العلمي", "الإعدادية/السادس العلمي"}
@@ -47,21 +52,34 @@ public class Catalog {
     private static final Handler H = new Handler(Looper.getMainLooper());
     private static volatile List<Book> CACHE = null;
 
+    static {
+        // Some networks in the region have broken IPv6 routing; force IPv4 for http.
+        try { System.setProperty("java.net.preferIPv4Stack", "true"); } catch (Exception ignored) {}
+    }
+
     public static List<Book> cache() { return CACHE; }
 
-    public static void fetch(final Context ctx, final boolean force, final Listener listener) {
+    /** Called from the Main thread. Returns via the listener on the main thread. */
+    public static void fetch(final Context ctx, final Listener listener) {
+        // 1) Embedded catalog → instant UI.
+        try {
+            final List<Book> emb = loadAssets(ctx);
+            if (emb != null && !emb.isEmpty()) {
+                CACHE = emb;
+                H.post(new Runnable() { public void run() { listener.onResult(emb, false); } });
+            } else {
+                final List<Book> disk = loadJson(new File(ctx.getFilesDir(), "catalog.json"));
+                if (disk != null && !disk.isEmpty()) {
+                    CACHE = disk;
+                    H.post(new Runnable() { public void run() { listener.onResult(disk, true); } });
+                }
+            }
+        } catch (Exception ignored) {}
+
+        // 2) Background network refresh (never blocks the UI).
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    if (!force) {
-                        List<Book> disk = loadJson(new File(ctx.getFilesDir(), "catalog.json"));
-                        if (disk != null && !disk.isEmpty()) {
-                            CACHE = disk;
-                            final List<Book> f = disk;
-                            H.post(new Runnable() { public void run() { listener.onResult(f); } });
-                            return;
-                        }
-                    }
                     List<Book> fromNet = new ArrayList<Book>();
                     for (String[] g : GRADES) {
                         String[] segments = g[1].split("/");
@@ -70,32 +88,21 @@ public class Catalog {
                             if (i > 0) sb.append('/');
                             sb.append(enc(segments[i]));
                         }
-                        String json = httpGet(sb.toString());
+                        String json = httpGet(sb.toString(), 10000);
                         JSONArray arr = new JSONArray(json);
                         for (int i = 0; i < arr.length(); i++) {
                             JSONObject o = arr.getJSONObject(i);
                             if (!"file".equals(o.optString("type"))) continue;
-                            String name = o.getString("name");
-                            long size = o.optLong("size");
-                            String download = o.optString("download_url", "");
-                            if (download.length() == 0) download = rawUrl(g[1] + "/" + name);
-                            fromNet.add(new Book(g[0], name, size, download));
+                            fromNet.add(new Book(g[0], o.getString("name"), o.optLong("size"),
+                                    g[1] + "/" + o.getString("name")));
                         }
                     }
                     if (fromNet.isEmpty()) throw new IOException("empty catalog");
                     try { saveJson(ctx, fromNet); } catch (Exception ignored) {}
                     CACHE = fromNet;
-                    final List<Book> f2 = fromNet;
-                    H.post(new Runnable() { public void run() { listener.onResult(f2); } });
+                    final List<Book> f = fromNet;
+                    H.post(new Runnable() { public void run() { listener.onResult(f, true); } });
                 } catch (final Exception e) {
-                    try {
-                        final List<Book> emb = loadAssets(ctx);
-                        if (emb != null && !emb.isEmpty()) {
-                            CACHE = emb;
-                            H.post(new Runnable() { public void run() { listener.onResult(emb); } });
-                            return;
-                        }
-                    } catch (Exception ignored) {}
                     H.post(new Runnable() {
                         public void run() {
                             listener.onError(e.getMessage() != null ? e.getMessage() : e.toString());
@@ -106,10 +113,19 @@ public class Catalog {
         }).start();
     }
 
+    /** Three download mirrors per book; tried in order. */
+    public static String[] downloadUrls(Book b) {
+        String p = enc(b.path);
+        return new String[]{
+                RAW + p,
+                JSDELIVR + p,
+                GH_RAW + p
+        };
+    }
+
     private static List<Book> loadAssets(Context ctx) throws Exception {
         InputStream in = ctx.getAssets().open("catalog.json");
-        String json = readAll(in);
-        return parseJson(json);
+        return parseJson(readAll(in));
     }
 
     private static List<Book> loadJson(File f) {
@@ -149,9 +165,8 @@ public class Catalog {
             JSONArray arr = go.getJSONArray("books");
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject bo = arr.getJSONObject(i);
-                String name = bo.getString("name");
-                long size = bo.optLong("size");
-                out.add(new Book(grade, name, size, rawUrl(folder + "/" + name)));
+                out.add(new Book(grade, bo.getString("name"), bo.optLong("size"),
+                        folder + "/" + bo.getString("name")));
             }
         }
         Collections.sort(out, new Comparator<Book>() {
@@ -163,16 +178,6 @@ public class Catalog {
         return out;
     }
 
-    static String rawUrl(String path) {
-        String[] seg = path.split("/");
-        StringBuilder sb = new StringBuilder(RAW_BASE);
-        for (int i = 0; i < seg.length; i++) {
-            if (i > 0) sb.append('/');
-            sb.append(enc(seg[i]));
-        }
-        return sb.toString();
-    }
-
     static String enc(String s) {
         try { return URLEncoder.encode(s, "UTF-8").replace("+", "%20"); }
         catch (Exception e) { return s; }
@@ -182,11 +187,11 @@ public class Catalog {
         return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
-    private static String httpGet(String urlStr) throws IOException {
+    private static String httpGet(String urlStr, int timeoutMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(urlStr).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(25000);
-        c.setRequestProperty("User-Agent", "IQBooks/1.0");
+        c.setConnectTimeout(timeoutMs);
+        c.setReadTimeout(timeoutMs + 5000);
+        c.setRequestProperty("User-Agent", "IQBooks/1.1");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         int code = c.getResponseCode();
         if (code != 200) {

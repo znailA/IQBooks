@@ -1,18 +1,16 @@
 package iq.books;
 
-import java.util.Locale;
-
 public class Book {
     public final String grade;
     public final String name;
     public final long size;
-    public final String url;
+    public final String path; // e.g. "الإعدادية/الخامس العلمي/الفيزياء 2025 - الخامس العلمي.pdf"
 
-    public Book(String grade, String name, long size, String url) {
+    public Book(String grade, String name, long size, String path) {
         this.grade = grade;
         this.name = name;
         this.size = size;
-        this.url = url;
+        this.path = path;
     }
 
     public String title() {
@@ -31,7 +29,7 @@ public class Book {
         if (bytes <= 0) return "?";
         double mb = bytes / 1048576.0;
         if (mb < 0.01) return "0 MB";
-        if (mb < 100) return String.format(Locale.US, "%.1f MB", mb);
+        if (mb < 100) return String.format(java.util.Locale.US, "%.1f MB", mb);
         return Math.round(mb) + " MB";
     }
 }

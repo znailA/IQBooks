@@ -1,3 +1,11 @@
 build/
 *.apk
 ci.log
+.ui*.xml
+.screen*.png
+.t*.xml
+.tap.txt
+.art
+.art2
+.n
+.n.zip
