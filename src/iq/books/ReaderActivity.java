@@ -444,16 +444,18 @@ public class ReaderActivity extends Activity {
                     done += n;
                     if (total > 0) {
                         final int pct = (int) Math.min(100, done * 100 / total);
+                        final long d = done;
                         H.post(new Runnable() {
                             @Override public void run() {
                                 progressBar.setProgress(pct);
-                                loadingPct.setText(pct + "%  (" + Book.fmtSize(done) + ")");
+                                loadingPct.setText(pct + "%  (" + Book.fmtSize(d) + ")");
                             }
                         });
                     } else {
+                        final long d2 = done;
                         H.post(new Runnable() {
                             @Override public void run() {
-                                loadingPct.setText(Book.fmtSize(done));
+                                loadingPct.setText(Book.fmtSize(d2));
                             }
                         });
                     }
