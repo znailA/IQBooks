@@ -106,7 +106,7 @@ public class Catalog {
         }).start();
     }
 
-    private static List<Book> loadAssets(Context ctx) throws IOException {
+    private static List<Book> loadAssets(Context ctx) throws Exception {
         InputStream in = ctx.getAssets().open("catalog.json");
         String json = readAll(in);
         return parseJson(json);
