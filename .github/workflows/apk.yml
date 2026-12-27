@@ -27,8 +27,10 @@ jobs:
           set -eu
           SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           BT="$(ls "$SDK"/build-tools | sort -V | tail -1)"
-          ALL_PLATFORMS="$(ls -d "$SDK"/platforms/android-* | grep -v -E 'beta|preview|rc' || true)"
-          if [ -z "$ALL_PLATFORMS" ]; then ALL_PLATFORMS="$(ls -d "$SDK"/platforms/android-*)"; fi
+          ALL_PLATFORMS="$(ls -d "$SDK"/platforms/android-* | grep -E 'android-[0-9]+$' || true)"
+          if [ -z "$ALL_PLATFORMS" ]; then
+            ALL_PLATFORMS="$(ls -d "$SDK"/platforms/android-* | grep -v -E 'beta|preview|rc' || true)"
+          fi
           PLATFORM="$(echo "$ALL_PLATFORMS" | sort -V | tail -1)"
           export PATH="$PATH:$SDK/build-tools/$BT"
           export ANDROID_JAR="$PLATFORM/android.jar"
