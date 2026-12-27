@@ -70,7 +70,7 @@ public class ReaderActivity extends Activity {
     private volatile boolean cancelled = false;
 
     private ListView pageList;
-    private View loadingView;
+    private LinearLayout loadingView;
     private TextView loadingMsg;
     private TextView loadingPct;
     private ProgressBar progressBar;
@@ -343,7 +343,7 @@ public class ReaderActivity extends Activity {
             pageList.setAdapter(new PageAdapter());
             pageList.setOnScrollListener(new AbsListView.OnScrollListener() {
                 @Override public void onScrollStateChanged(AbsListView view, int scrollState) {
-                    if (scrollState == AbsListView.SCROLL_STATE_IDLE) {
+                    if (scrollState == AbsListView.OnScrollListener.SCROLL_STATE_IDLE) {
                         int p = view.getFirstVisiblePosition();
                         if (p >= 0 && p < pageCount) {
                             store.setPage(key, p);
